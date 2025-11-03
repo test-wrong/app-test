@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Search, Calendar, Filter, Download, Eye, Edit, Trash2 } from 'lucide-react';
+import { apiService, Order as ApiOrder } from '../services/api';
 
 interface Order {
   id: string;
@@ -14,48 +15,6 @@ interface Order {
   orderStatus: 'Confirmed' | 'Delivered' | 'Processing' | 'Pending' | 'Cancelled' | 'Failed To Deliver' | 'Returned';
   orderType: 'Delivery' | 'Takeaway' | 'Dine In';
 }
-
-const sampleOrders: Order[] = [
-  {
-    id: '1',
-    orderId: '100143',
-    deliveryDate: '15 Jun 2025',
-    deliveryTime: '12:17 PM',
-    customerName: 'Diego Ramirez',
-    customerPhone: '**********',
-    branch: 'Main Branch',
-    totalAmount: '1,383.80$',
-    paymentStatus: 'Unpaid',
-    orderStatus: 'Confirmed',
-    orderType: 'Delivery'
-  },
-  {
-    id: '2',
-    orderId: '100142',
-    deliveryDate: '15 Jun 2025',
-    deliveryTime: '12:41 PM',
-    customerName: 'Sophia Nguyen',
-    customerPhone: '+8**********',
-    branch: 'Main Branch',
-    totalAmount: '1,257.90$',
-    paymentStatus: 'Paid',
-    orderStatus: 'Delivered',
-    orderType: 'Delivery'
-  },
-  {
-    id: '3',
-    orderId: '100141',
-    deliveryDate: '15 Jun 2025',
-    deliveryTime: '12:38 PM',
-    customerName: 'Sophia Nguyen',
-    customerPhone: '+8**********',
-    branch: 'Main Branch',
-    totalAmount: '634.20$',
-    paymentStatus: 'Paid',
-    orderStatus: 'Delivered',
-    orderType: 'Delivery'
-  }
-];
 
 const statusColors = {
   'Confirmed': 'bg-blue-100 text-blue-800',
@@ -81,21 +40,67 @@ export default function OrdersPage({ orderType }: OrdersPageProps) {
   const [selectedBranch, setSelectedBranch] = useState('All Branch');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [apiOrders, setApiOrders] = useState<ApiOrder[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [statusCounts, setStatusCounts] = useState<{ [key: string]: number }>({});
+
+  useEffect(() => {
+    const fetchOrders = async () => {
+      try {
+        setLoading(true);
+        const response = await apiService.getAllOrders(startDate || undefined, endDate || undefined, 1, 100);
+
+        if (response.errorCode === 0 && response.data?.orders) {
+          setApiOrders(response.data.orders);
+
+          const transformedOrders: Order[] = response.data.orders.map((order, idx) => ({
+            id: idx.toString(),
+            orderId: order.order_id || '',
+            deliveryDate: new Date(order.created_at || Date.now()).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' }),
+            deliveryTime: new Date(order.created_at || Date.now()).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' }),
+            customerName: order.customer_name || 'Unknown',
+            customerPhone: '**********',
+            branch: 'Main Branch',
+            totalAmount: `${order.total_amount?.toFixed(2) || '0'}`,
+            paymentStatus: 'Paid' as const,
+            orderStatus: (order.order_status?.charAt(0).toUpperCase() + order.order_status?.slice(1).toLowerCase() || 'Pending') as any,
+            orderType: 'Delivery' as const,
+          }));
+
+          setOrders(transformedOrders);
+
+          const counts: { [key: string]: number } = {
+            'all-orders': response.data.total || transformedOrders.length,
+            'pending-orders': response.data.orders.filter(o => o.order_status?.toLowerCase() === 'pending').length,
+            'confirmed-orders': response.data.orders.filter(o => o.order_status?.toLowerCase() === 'confirmed').length,
+            'processing-orders': response.data.orders.filter(o => o.order_status?.toLowerCase() === 'processing').length,
+            'out-for-delivery-orders': response.data.orders.filter(o => o.order_status?.toLowerCase() === 'out for delivery').length,
+            'delivered-orders': response.data.orders.filter(o => o.order_status?.toLowerCase() === 'delivered').length,
+            'returned-orders': response.data.orders.filter(o => o.order_status?.toLowerCase() === 'returned').length,
+            'failed-to-deliver-orders': response.data.orders.filter(o => o.order_status?.toLowerCase() === 'failed to deliver').length,
+            'cancelled-orders': response.data.orders.filter(o => o.order_status?.toLowerCase() === 'cancelled').length,
+            'scheduled-orders': 0
+          };
+
+          setStatusCounts(counts);
+          setError('');
+        }
+      } catch (err: any) {
+        console.error('Error fetching orders:', err);
+        setError(err.message || 'Failed to load orders');
+        setOrders([]);
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    fetchOrders();
+  }, [startDate, endDate]);
 
   const getOrderCount = (status: string) => {
-    const counts: { [key: string]: number } = {
-      'all-orders': 114,
-      'pending-orders': 39,
-      'confirmed-orders': 20,
-      'processing-orders': 6,
-      'out-for-delivery-orders': 7,
-      'delivered-orders': 30,
-      'returned-orders': 2,
-      'failed-to-deliver-orders': 2,
-      'cancelled-orders': 3,
-      'scheduled-orders': 0
-    };
-    return counts[status] || 0;
+    return statusCounts[status] || 0;
   };
 
   const getPageTitle = (orderType: string) => {
@@ -116,6 +121,12 @@ export default function OrdersPage({ orderType }: OrdersPageProps) {
 
   return (
     <div className="space-y-6">
+      {error && (
+        <div className="bg-red-50 border border-red-200 rounded-lg p-4 text-red-700">
+          {error}
+        </div>
+      )}
+
       {/* Header */}
       <div className="bg-white rounded-lg border border-gray-200 p-6">
         <div className="flex items-center justify-between mb-4">
@@ -329,57 +340,71 @@ export default function OrdersPage({ orderType }: OrdersPageProps) {
               </tr>
             </thead>
             <tbody className="bg-white divide-y divide-gray-200">
-              {sampleOrders.map((order, index) => (
-                <tr key={order.id} className="hover:bg-gray-50">
-                  <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">{index + 1}</td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">{order.orderId}</td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
-                    <div>
-                      <div>{order.deliveryDate}</div>
-                      <div className="text-gray-500">{order.deliveryTime}</div>
-                    </div>
-                  </td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
-                    <div>
-                      <div className="font-medium">{order.customerName}</div>
-                      <div className="text-gray-500">{order.customerPhone}</div>
-                    </div>
-                  </td>
-                  <td className="px-6 py-4 whitespace-nowrap">
-                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-blue-100 text-blue-800">
-                      {order.branch}
-                    </span>
-                  </td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
-                    <div>
-                      <div className="font-medium">{order.totalAmount}</div>
-                      <div className={`text-xs px-2 py-1 rounded-full inline-block ${paymentStatusColors[order.paymentStatus]}`}>
-                        {order.paymentStatus}
-                      </div>
-                    </div>
-                  </td>
-                  <td className="px-6 py-4 whitespace-nowrap">
-                    <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${statusColors[order.orderStatus]}`}>
-                      {order.orderStatus}
-                    </span>
-                  </td>
-                  <td className="px-6 py-4 whitespace-nowrap">
-                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-800">
-                      {order.orderType}
-                    </span>
-                  </td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
-                    <div className="flex items-center space-x-2">
-                      <button className="text-blue-600 hover:text-blue-800">
-                        <Eye className="w-4 h-4" />
-                      </button>
-                      <button className="text-green-600 hover:text-green-800">
-                        <Edit className="w-4 h-4" />
-                      </button>
-                    </div>
+              {loading ? (
+                <tr>
+                  <td colSpan={9} className="px-6 py-4 text-center text-gray-500">
+                    Loading orders...
                   </td>
                 </tr>
-              ))}
+              ) : orders.length === 0 ? (
+                <tr>
+                  <td colSpan={9} className="px-6 py-4 text-center text-gray-500">
+                    No orders found
+                  </td>
+                </tr>
+              ) : (
+                orders.map((order, index) => (
+                  <tr key={order.id} className="hover:bg-gray-50">
+                    <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">{index + 1}</td>
+                    <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900">{order.orderId}</td>
+                    <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
+                      <div>
+                        <div>{order.deliveryDate}</div>
+                        <div className="text-gray-500">{order.deliveryTime}</div>
+                      </div>
+                    </td>
+                    <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
+                      <div>
+                        <div className="font-medium">{order.customerName}</div>
+                        <div className="text-gray-500">{order.customerPhone}</div>
+                      </div>
+                    </td>
+                    <td className="px-6 py-4 whitespace-nowrap">
+                      <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-blue-100 text-blue-800">
+                        {order.branch}
+                      </span>
+                    </td>
+                    <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
+                      <div>
+                        <div className="font-medium">${order.totalAmount}</div>
+                        <div className={`text-xs px-2 py-1 rounded-full inline-block ${paymentStatusColors[order.paymentStatus]}`}>
+                          {order.paymentStatus}
+                        </div>
+                      </div>
+                    </td>
+                    <td className="px-6 py-4 whitespace-nowrap">
+                      <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${statusColors[order.orderStatus]}`}>
+                        {order.orderStatus}
+                      </span>
+                    </td>
+                    <td className="px-6 py-4 whitespace-nowrap">
+                      <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-green-100 text-green-800">
+                        {order.orderType}
+                      </span>
+                    </td>
+                    <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
+                      <div className="flex items-center space-x-2">
+                        <button className="text-blue-600 hover:text-blue-800">
+                          <Eye className="w-4 h-4" />
+                        </button>
+                        <button className="text-green-600 hover:text-green-800">
+                          <Edit className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
         </div>

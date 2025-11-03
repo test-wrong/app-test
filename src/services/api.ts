@@ -239,6 +239,29 @@ export interface CreateOrderRequest {
   }[];
 }
 
+export interface Order {
+  order_id: string;
+  order_status: string;
+  customer_name?: string;
+  customer_email?: string;
+  total_amount: number;
+  created_at?: string;
+  updated_at?: string;
+  items?: any[];
+  shipping_address?: any;
+}
+
+export interface OrdersListResponse {
+  errorCode: number;
+  errorMessage: string | null;
+  data: {
+    orders: Order[];
+    total: number;
+    page: number;
+    limit: number;
+  } | null;
+}
+
 export interface OrderResponse {
   errorCode: number;
   errorMessage: string | null;
@@ -429,8 +452,10 @@ class ApiService {
   }
 
   // Item APIs
-  async getAllItems(): Promise<ItemsResponse> {
-    return this.makeRequest<ItemsResponse>('/item/getAllItems', {
+  async getAllItems(vendorId?: number): Promise<ItemsResponse> {
+    let endpoint = '/item/getAllItems';
+    if (vendorId) endpoint += `?id=${vendorId}`;
+    return this.makeRequest<ItemsResponse>(endpoint, {
       method: 'GET',
     });
   }
@@ -597,6 +622,28 @@ class ApiService {
     return this.makeRequest<OrderResponse>('/order/create', {
       method: 'POST',
       body: JSON.stringify(data),
+    });
+  }
+
+  async getAllOrders(startDate?: string, endDate?: string, page: number = 1, limit: number = 20): Promise<OrdersListResponse> {
+    let endpoint = `/order?page=${page}&limit=${limit}`;
+    if (startDate) endpoint += `&start_date=${startDate}`;
+    if (endDate) endpoint += `&end_date=${endDate}`;
+    return this.makeRequest<OrdersListResponse>(endpoint, {
+      method: 'GET',
+    });
+  }
+
+  async getOrderById(orderId: string): Promise<{ errorCode: number; errorMessage: string | null; data: Order | null }> {
+    return this.makeRequest(`/order/${orderId}`, {
+      method: 'GET',
+    });
+  }
+
+  async updateOrderStatus(orderId: string, status: string): Promise<{ errorCode: number; errorMessage: string | null; data: any | null }> {
+    return this.makeRequest(`/order/update-status/${orderId}`, {
+      method: 'PUT',
+      body: JSON.stringify({ order_status: status }),
     });
   }
 
